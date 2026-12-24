@@ -1,53 +1,49 @@
+# Full stack (optional extras). For just the brain, use ../docker-compose.yml.
+#   docker compose -f docker/docker-compose.yml up --build            # brain only
+#   docker compose -f docker/docker-compose.yml --profile full up    # + dashboard/searxng
+#   docker compose -f docker/docker-compose.yml --profile local-llm up  # + llama.cpp
+# Runs under Docker, Podman, or Kiri — plain Compose, Docker-API compatible.
 services:
-  backend:
+  brain:
     build:
       context: ../apps/backend
       dockerfile: Dockerfile
+    image: brain-container-backend:local
     environment:
-      - API_KEY=${API_KEY:-change-me}
-      - REDIS_URL=redis://redis:6379/0
-      - SEARXNG_URL=http://searxng:8080
-      - LLM_BASE_URL=http://llamacpp:8080/v1
-      - CHROMA_PERSIST_DIR=/data/chroma
-      - LLM_PROVIDER=${LLM_PROVIDER:-tpu}
-      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
-      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
-      - TPU_BASE_URL=${TPU_BASE_URL:-}
-      - TPU_MODEL=${TPU_MODEL:-gemma-2-9b-it}
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
+      API_KEY: ${API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.groq.com/openai/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-llama-3.3-70b-versatile}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_BASE_URL: http://llamacpp:8080/v1
+      RAG_BACKEND: ${RAG_BACKEND:-memory}
+      SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - backend_data:/data
+      - brain_data:/data
     ports:
       - "8000:8000"
-    depends_on:
-      - redis
-      - searxng
     restart: unless-stopped
 
   dashboard:
+    profiles: ["full"]
     build:
       context: ../apps/dashboard
       dockerfile: Dockerfile
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_API_KEY: ${API_KEY:-}
     ports:
       - "3000:3000"
     depends_on:
-      - backend
+      - brain
     restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    volumes:
-      - redis_data:/data
 
   searxng:
+    profiles: ["full"]
     image: searxng/searxng:latest
     restart: unless-stopped
     volumes:
@@ -57,13 +53,14 @@ services:
     ports:
       - "8081:8080"
 
+  # Optional local model server. NOT required: mock/ollama/cloud providers
+  # need no local model. Only start this if you have a GGUF in ./models and
+  # the hardware to run it (LLM_PROVIDER=llamacpp, LLM_MODEL=<name>).
   llamacpp:
+    profiles: ["local-llm"]
     image: ghcr.io/ggml-org/llama.cpp:server
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
     command: >
-      -m /models/qwen3-14b-q4.gguf
+      -m /models/${LLAMACPP_MODEL_FILE:-model.gguf}
       --host 0.0.0.0
       --port 8080
       -c 4096
@@ -74,6 +71,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  backend_data:
-  redis_data:
+  brain_data:
   searxng_data:

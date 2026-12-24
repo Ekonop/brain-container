@@ -2,7 +2,7 @@
 import { useState } from "react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const API_KEY = "dev-key";
+const API_KEY = process.env.NEXT_PUBLIC_API_KEY ?? "";
 
 interface Msg { role: string; content: string; tools?: string[]; sources?: string[]; }
 

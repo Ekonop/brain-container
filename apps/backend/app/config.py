@@ -6,27 +6,43 @@ class Settings(BaseSettings):
 
     api_host: str = "0.0.0.0"
     api_port: int = 8000
-    api_key: str = "change-me-in-production"
+    # Empty = auth disabled (local demo only). Set a long random value before
+    # exposing the brain on your LAN or through a tunnel.
+    api_key: str = ""
+
+    # RAG storage. "memory" = built-in keyword store, zero extra deps/models.
+    # "chroma" = ChromaDB (install requirements-rag.txt; its default embedding
+    # function downloads a model on first use).
+    rag_backend: str = "memory"
     chroma_persist_dir: str = "/data/chroma"
-    redis_url: str = "redis://localhost:6379/0"
-    searxng_url: str = "http://searxng:8080"
+    searxng_url: str = ""  # optional; web_search plugin disabled when empty
 
-    # LLM provider: "tpu" (Kaggle TPU, primary), "llamacpp" (local), "deepseek", "openai_compatible"
-    llm_provider: str = "tpu"
+    # LLM provider. Default "mock" needs no model, no key, no GPU: it echoes
+    # with any retrieved context so the whole stack is verifiable anywhere.
+    # Real options:
+    #   ollama            -> your own Ollama (OpenAI-compatible /v1)
+    #   openai_compatible -> any OpenAI-compatible endpoint + key
+    #                        (Groq, OpenRouter, Gemini compat, DeepSeek, ...)
+    #   llamacpp / deepseek / tpu -> legacy providers, still supported
+    llm_provider: str = "mock"
     llm_base_url: str = "http://llamacpp:8080/v1"
-    llm_model: str = "qwen3-14b"
+    llm_model: str = "mock-1"
 
-    # DeepSeek settings
+    # Ollama (user's own machine; from Docker use host.docker.internal)
+    ollama_base_url: str = "http://host.docker.internal:11434/v1"
+    ollama_model: str = "llama3.2"
+
+    # Cloud / generic OpenAI-compatible provider (user's own API key)
+    openai_base_url: str = "https://api.groq.com/openai/v1"
+    openai_model: str = "llama-3.3-70b-versatile"
+    openai_api_key: str = ""
+
+    # DeepSeek settings (legacy alias of openai_compatible)
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-chat"
     deepseek_base_url: str = "https://api.deepseek.com/v1"
 
-    # OpenAI-compatible settings
-    openai_base_url: str = ""
-    openai_model: str = ""
-    openai_api_key: str = ""
-
-    # Kaggle TPU settings
+    # Kaggle TPU settings (legacy)
     tpu_base_url: str = ""
     tpu_model: str = "gemma-2-9b-it"
 

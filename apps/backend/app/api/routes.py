@@ -6,10 +6,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, UploadFile, File,
 from pydantic import BaseModel
 
 from app.config import settings
+from app.providers import AVAILABLE_PROVIDERS, ProviderError, get_provider
 from app.services import (
     ingest_document,
     query_collection,
     calculator,
+    rag_backend_name,
     web_search,
     llm_chat,
     PLUGIN_REGISTRY,
@@ -18,8 +20,10 @@ from app.services import (
 router = APIRouter()
 
 
-def require_api_key(x_api_key: Optional[str] = Header(default=None, alias="X-API-Key")):
-    if x_api_key is None or x_api_key == "":
+def require_api_key(x_api_key: Optional[str] = Header(default=None)):
+    if not settings.api_key:
+        return None  # auth disabled (local demo); set API_KEY to enable
+    if not x_api_key:
         raise HTTPException(status_code=401, detail="Missing X-API-Key")
     if x_api_key != settings.api_key:
         raise HTTPException(status_code=403, detail="Invalid API key")
@@ -39,18 +43,28 @@ class IngestResponse(BaseModel):
 
 @router.get("/health")
 async def health():
-    from app.providers import get_provider
-    import httpx
-    provider = get_provider()
-    tpu_status = "unknown"
-    if type(provider).__name__ == "TPUProvider":
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get(f"{provider.base_url}/health")
-                tpu_status = resp.json().get("status", "unknown")
-        except Exception:
-            tpu_status = "unreachable"
-    return {"status": "ok", "service": "brain-container-backend", "llm_provider": type(provider).__name__, "tpu_status": tpu_status}
+    try:
+        provider = get_provider()
+        provider_name, model = provider.name, provider.model
+    except ProviderError as e:
+        provider_name, model = settings.llm_provider, ""
+        return {
+            "status": "degraded",
+            "service": "brain-container-backend",
+            "llm_provider": provider_name,
+            "model": model,
+            "auth_enabled": bool(settings.api_key),
+            "rag_backend": rag_backend_name(),
+            "detail": str(e),
+        }
+    return {
+        "status": "ok",
+        "service": "brain-container-backend",
+        "llm_provider": provider_name,
+        "model": model,
+        "auth_enabled": bool(settings.api_key),
+        "rag_backend": rag_backend_name(),
+    }
 
 
 @router.post("/tpu/connect")
@@ -71,18 +85,21 @@ async def tpu_connect(payload: dict, _=Depends(require_api_key)):
 
 @router.get("/providers")
 async def list_providers(_=Depends(require_api_key)):
-    from app.config import settings
     return {
         "current": settings.llm_provider,
-        "available": ["llamacpp", "deepseek", "openai_compatible", "tpu"],
-        "note": "Set LLM_PROVIDER env var to switch. Data stays local with llamacpp (default).",
+        "available": AVAILABLE_PROVIDERS,
+        "note": (
+            "Set LLM_PROVIDER in .env: mock (demo, no model), ollama "
+            "(your own Ollama), or openai_compatible with OPENAI_API_KEY "
+            "(e.g. Groq/OpenRouter). No local model is required."
+        ),
     }
 
 
 @router.get("/plugins")
 async def list_plugins(_=Depends(require_api_key)):
     return [
-        {"name": "web_search", "enabled": True, "description": "Search the web via SearXNG"},
+        {"name": "web_search", "enabled": bool(settings.searxng_url), "description": "Search the web via SearXNG"},
         {"name": "calculator", "enabled": True, "description": "Safe math expression evaluation"},
         {"name": "python_executor", "enabled": False, "description": "Sandboxed Python (RestrictedPython)"},
         {"name": "file_browser", "enabled": True, "description": "Browse indexed files (scoped)"},
@@ -163,7 +180,10 @@ async def query(req: QueryRequest, _=Depends(require_api_key)):
             {"role": "system", "content": f"You are a helpful assistant. Use the following context to answer the question.\n\nContext:\n{context}"},
             {"role": "user", "content": req.query},
         ]
-        answer = await llm_chat(messages)
+        try:
+            answer = await llm_chat(messages)
+        except ProviderError as e:
+            raise HTTPException(status_code=502, detail=str(e))
         if sources:
             tools_used.append("rag_retrieval")
 
@@ -176,6 +196,9 @@ async def query(req: QueryRequest, _=Depends(require_api_key)):
 
 @router.websocket("/chat/stream")
 async def chat_stream(ws: WebSocket):
+    if settings.api_key and ws.query_params.get("api_key") != settings.api_key:
+        await ws.close(code=4401)
+        return
     await ws.accept()
     try:
         while True:
@@ -194,7 +217,12 @@ async def chat_stream(ws: WebSocket):
             ]
 
             # Stream response token by token (simulated for now)
-            answer = await llm_chat(messages)
+            try:
+                answer = await llm_chat(messages)
+            except ProviderError as e:
+                await ws.send_text(f"data: Error: {e}\n\n")
+                await ws.send_text("data: [DONE]\n\n")
+                continue
             # Send as chunks for streaming feel
             for i in range(0, len(answer), 20):
                 chunk = answer[i : i + 20]
@@ -242,13 +270,16 @@ async def chat_completions(req: ChatCompletionRequest, _=Depends(require_api_key
     if context and messages and messages[-1]["role"] == "user":
         messages[-1]["content"] = f"Context:\n{context}\n\nQuestion: {messages[-1]['content']}"
 
-    answer = await llm_chat(messages, temperature=req.temperature or 0.7)
+    try:
+        answer = await llm_chat(messages, temperature=req.temperature or 0.7)
+    except ProviderError as e:
+        raise HTTPException(status_code=502, detail=str(e))
 
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
         "object": "chat.completion",
         "created": int(time.time()),
-        "model": req.model or settings.llm_model,
+        "model": req.model or get_provider().model or settings.llm_model,
         "choices": [
             {
                 "index": 0,
@@ -265,5 +296,5 @@ async def list_models(_=Depends(require_api_key)):
     """OpenAI-compatible models listing."""
     return {
         "object": "list",
-        "data": [{"id": settings.llm_model, "object": "model", "owned_by": "brain-container"}],
+        "data": [{"id": get_provider().model or settings.llm_model, "object": "model", "owned_by": "brain-container"}],
     }
