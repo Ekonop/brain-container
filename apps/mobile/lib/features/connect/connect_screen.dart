@@ -111,11 +111,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
             'you run — nothing is collected by the developer.',
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 20),
-          _step(1, 'Start the brain: docker compose up --build (mock provider works with no model or key).'),
-          _step(2, 'On the same Wi-Fi, use the computer\'s LAN IP. Away from home, use a tunnel URL (e.g. Cloudflare Tunnel). On a phone, localhost is the phone itself.'),
-          _step(3, 'Enter the URL and the API_KEY from the brain\'s .env — or scan its pairing QR.'),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          _step(1, 'Start the brain: docker compose up --build (no model or key needed to try it).'),
+          _step(2, 'Same Wi-Fi: use the computer\'s LAN IP (localhost on a phone is the phone). Away: use a tunnel URL.'),
+          _step(3, 'Enter URL + API_KEY from the brain\'s .env — or scan its pairing QR.'),
+          const SizedBox(height: 14),
           TextField(
             controller: _urlCtrl,
             decoration: const InputDecoration(
