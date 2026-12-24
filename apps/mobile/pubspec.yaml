@@ -1,5 +1,5 @@
 name: brain_container_mobile
-description: Brain Container Flutter client
+description: Brain Container — client for your self-hosted chatbot brain
 publish_to: "none"
 version: 0.1.0+1
 
@@ -14,12 +14,8 @@ dependencies:
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   flutter_secure_storage: ^9.2.2
-  web_socket_channel: ^3.0.1
-  flutter_webrtc: ^0.11.7
   flutter_markdown: ^0.7.4+1
   file_picker: ^8.1.4
-  uuid: ^4.5.1
-  intl: ^0.19.0
 
 dev_dependencies:
   flutter_test:
@@ -28,3 +24,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icon.png

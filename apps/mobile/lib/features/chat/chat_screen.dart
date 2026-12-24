@@ -1,12 +1,8 @@
-import 'dart:convert';
-
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/api_client.dart';
-import '../../core/secure_store.dart';
-import '../../core/webrtc_service.dart';
 
 class ChatMessage {
   ChatMessage({required this.role, required this.content, this.toolsUsed = const [], this.sources = const []});
@@ -28,8 +24,6 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scrollCtrl = ScrollController();
   final List<ChatMessage> _messages = [];
   bool _sending = false;
-  bool _useWebSocket = false;
-  final WebRTCService _webrtc = WebRTCService();
 
   Future<void> _send() async {
     final text = _controller.text.trim();
@@ -50,7 +44,12 @@ class _ChatScreenState extends State<ChatScreen> {
       });
     } catch (e) {
       setState(() {
-        _messages.add(ChatMessage(role: 'assistant', content: 'Error: $e'));
+        _messages.add(ChatMessage(
+          role: 'assistant',
+          content: e is DioException
+              ? ApiClient.describeDioError(e, ApiClient.instance.baseUrl ?? '')
+              : 'Error: $e',
+        ));
       });
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -71,7 +70,6 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _controller.dispose();
     _scrollCtrl.dispose();
-    _webrtc.disconnect();
     super.dispose();
   }
 
@@ -80,25 +78,6 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Chat'),
-        actions: [
-          IconButton(
-            icon: Icon(_webrtc.isConnected ? Icons.link : Icons.link_off),
-            tooltip: _webrtc.isConnected ? 'P2P Connected' : 'Using Tunnel',
-            onPressed: () async {
-              final url = await SecureStore.instance.readBackendUrl();
-              final key = await SecureStore.instance.readApiKey();
-              if (url != null && key != null) {
-                final ok = await _webrtc.connect(url, key);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(ok ? 'P2P connected!' : 'P2P failed, using tunnel')),
-                  );
-                }
-                setState(() {});
-              }
-            },
-          ),
-        ],
       ),
       body: Column(
         children: [

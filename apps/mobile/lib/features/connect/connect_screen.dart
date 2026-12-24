@@ -11,8 +11,8 @@ class ConnectScreen extends StatefulWidget {
 }
 
 class _ConnectScreenState extends State<ConnectScreen> {
-  final _urlCtrl = TextEditingController(text: 'http://localhost:8000');
-  final _keyCtrl = TextEditingController(text: 'dev-key');
+  final _urlCtrl = TextEditingController();
+  final _keyCtrl = TextEditingController();
   bool _loading = false;
   String? _error;
 
@@ -22,13 +22,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
       var url = _urlCtrl.text.trim();
       if (url.endsWith('/')) url = url.substring(0, url.length - 1);
       final key = _keyCtrl.text.trim();
-      if (url.isEmpty || key.isEmpty) throw Exception('URL and API key are required.');
+      final uri = Uri.tryParse(url);
+      if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https') || uri.host.isEmpty) {
+        throw const BrainException(
+            'Enter the brain URL, e.g. http://192.168.1.10:8000 (LAN) or your tunnel URL.');
+      }
+      // Probe first: only save a connection that actually works.
+      await ApiClient.instance.testConnection(url, key);
       await SecureStore.instance.saveConnection(backendUrl: url, apiKey: key);
-      await ApiClient.instance.configureFromStorage();
+      ApiClient.instance.configure(url, key);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const HomeShell()));
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = e is BrainException ? e.message : e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -49,9 +55,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
           const Text('Local: use LAN IP (e.g. http://192.168.1.10:8000). Remote: use Cloudflare Tunnel URL.',
             style: TextStyle(fontSize: 13)),
           const SizedBox(height: 16),
-          TextField(controller: _urlCtrl, decoration: const InputDecoration(labelText: 'Backend URL', border: OutlineInputBorder()), keyboardType: TextInputType.url),
+          TextField(controller: _urlCtrl, decoration: const InputDecoration(labelText: 'Backend URL', hintText: 'http://192.168.1.10:8000', border: OutlineInputBorder()), keyboardType: TextInputType.url),
           const SizedBox(height: 12),
-          TextField(controller: _keyCtrl, decoration: const InputDecoration(labelText: 'API Key (X-API-Key)', border: OutlineInputBorder()), obscureText: true),
+          TextField(controller: _keyCtrl, decoration: const InputDecoration(labelText: 'API Key (X-API-Key)', hintText: 'Leave empty if the brain has no API_KEY set', border: OutlineInputBorder()), obscureText: true),
           const SizedBox(height: 16),
           if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_error!, style: const TextStyle(color: Colors.red))),
           FilledButton.icon(onPressed: _loading ? null : _connect,
