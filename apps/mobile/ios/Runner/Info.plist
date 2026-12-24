@@ -72,6 +72,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Brain Container uses the camera only to scan a pairing QR code from your brain.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Brain Container connects to your self-hosted brain on your local network.</string>
 </dict>

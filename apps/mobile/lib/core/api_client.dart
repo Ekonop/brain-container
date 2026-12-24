@@ -93,7 +93,25 @@ class ApiClient {
           'On a phone, localhost means the phone itself — use the '
           "computer's LAN IP, e.g. http://192.168.1.10:8000.";
     }
+    if (code == 400 || code == 413) {
+      final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+      return detail?.toString() ?? 'The brain rejected that request (HTTP $code).';
+    }
+    if (code != null) {
+      final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+      return 'Brain returned HTTP $code${detail != null ? ': $detail' : ''}';
+    }
+    if (e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.sendTimeout) {
+      return 'The brain took too long to answer. It may still be working — '
+          'check the provider/model in Settings, then retry.';
+    }
     return 'Request failed: ${e.message ?? e.type}';
+  }
+
+  void disconnect() {
+    _dio = null;
+    _baseUrl = null;
   }
 
   Future<Map<String, dynamic>> health() async {
@@ -104,6 +122,31 @@ class ApiClient {
   Future<List<dynamic>> listPlugins() async {
     final res = await dio.get('/plugins');
     return res.data as List<dynamic>;
+  }
+
+  /// Server-sourced config for Settings (provider/model/auth/RAG/features).
+  Future<Map<String, dynamic>> config() async {
+    final res = await dio.get('/config');
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  /// Upload a document for RAG ingestion with real progress (0.0–1.0).
+  Future<Map<String, dynamic>> uploadDocument(
+    String path,
+    String filename, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(path, filename: filename),
+    });
+    final res = await dio.post(
+      '/ingest',
+      data: form,
+      onSendProgress: (sent, total) {
+        if (total > 0) onProgress?.call(sent / total);
+      },
+    );
+    return Map<String, dynamic>.from(res.data as Map);
   }
 
   Future<Map<String, dynamic>> query(String queryText, {String? collectionId}) async {
