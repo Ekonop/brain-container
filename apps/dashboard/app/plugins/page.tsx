@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const API_KEY = "dev-key";
+const API_KEY = process.env.NEXT_PUBLIC_API_KEY ?? "";
 
 export default function PluginsPage() {
   const [plugins, setPlugins] = useState<any[]>([]);

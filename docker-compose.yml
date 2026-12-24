@@ -1,0 +1,33 @@
+# Brain Container — the brain, nothing else.
+#   docker compose up --build
+# Works under Docker, Docker Desktop, Podman, or Kiri (any Docker-API
+# runtime): it is a plain Compose file with one service.
+# Default provider is "mock" (no model/key/GPU). For real answers copy
+# .env.example to .env and set LLM_PROVIDER + your provider settings.
+services:
+  brain:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile
+    image: brain-container-backend:local
+    environment:
+      API_KEY: ${API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.groq.com/openai/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-llama-3.3-70b-versatile}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      RAG_BACKEND: ${RAG_BACKEND:-memory}
+      SEARXNG_URL: ${SEARXNG_URL:-}
+    extra_hosts:
+      # Lets the container reach Ollama running on the host (Linux).
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    volumes:
+      - brain_data:/data
+    restart: unless-stopped
+
+volumes:
+  brain_data:

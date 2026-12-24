@@ -60,7 +60,7 @@ PLUGIN_REGISTRY = {
 ```bash
 # Via API
 curl -X POST http://localhost:8000/plugins/my_plugin/run \
-  -H "X-API-Key: dev-key" \
+  -H "X-API-Key: <your-api-key>" \
   -H "Content-Type: application/json" \
   -d '{"name": "test"}'
 

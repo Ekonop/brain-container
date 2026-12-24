@@ -32,3 +32,8 @@ apps/mobile/pubspec.lock
 # misc
 .DS_Store
 *.log
+
+# android signing (never commit)
+apps/mobile/android/key.properties
+*.jks
+*.keystore

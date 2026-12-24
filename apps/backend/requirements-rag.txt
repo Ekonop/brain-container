@@ -1,0 +1,4 @@
+# Optional: ChromaDB vector RAG (RAG_BACKEND=chroma).
+# Its default embedding function downloads a model on first use.
+-r requirements.txt
+chromadb==0.5.23

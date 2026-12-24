@@ -1,314 +1,173 @@
-# 🧠 Brain Container OS
+# 🧠 Brain Container
 
-**Privacy-first local AI platform** — RAG, plugins, and chat in your own container. No cloud dependency. No data leaves your machine (unless you choose a remote provider).
+**Your own chatbot brain, in one container.** Deploy the brain with Docker
+(or any Docker-API runtime — Docker Desktop, Podman, [Kiri](https://runkiri.com)),
+then connect the Android/iOS app to it. Your documents and chats live in
+*your* container; the model can be your own Ollama or a cloud API key you
+control. **No local model or GPU is required.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Docker](https://img.shields.io/badge/Docker-Kiri-blue)](docker/docker-compose.yml)
-[![Flutter](https://img.shields.io/badge/Flutter-3.24+-02569B)](apps/mobile)
-[![Next.js](https://img.shields.io/badge/Next.js-14-black)](apps/dashboard)
 
----
+## Quick start (5 minutes)
 
-## ✨ Features
+Prerequisite: Docker + Compose (or Kiri/Podman — the Compose file is plain
+Docker-API, nothing runtime-specific).
 
-- **Local RAG** — Upload documents, chunk, embed, and retrieve with ChromaDB
-- **Plugin System** — Sandboxed Python plugins (calculator, web search, file browser)
-- **Multi-Provider LLM** — llama.cpp (local), DeepSeek, OpenAI-compatible, Kaggle TPU
-- **Web Dashboard** — Next.js 14 with dark theme, chat playground, system monitoring
-- **Mobile Client** — Flutter app with streaming chat, offline queue, P2P WebRTC
-- **OpenAI-Compatible API** — Drop-in replacement for OpenAI API at `/v1/chat/completions`
-- **Privacy-First** — All data stays in your container by default
-
----
-
-## 🏗️ Architecture
-
-```mermaid
-flowchart LR
-  subgraph clients [Clients]
-    Flutter[Flutter Mobile]
-    WebDash[Next.js Dashboard]
-    API[OpenAI SDK]
-  end
-  subgraph access [Access]
-    LAN[Local WiFi]
-    Tunnel[Cloudflare Tunnel]
-    P2P[WebRTC P2P]
-  end
-  subgraph core [Docker Stack - Kiri]
-    Backend[FastAPI Backend :8000]
-    Redis[(Redis)]
-    SearXNG[SearXNG :8081]
-    Chroma[(ChromaDB)]
-    LLM[llama.cpp :8082]
-    TPU[Kaggle TPU]
-  end
-  Flutter --> LAN & Tunnel & P2P
-  WebDash --> Backend
-  API --> Backend
-  Backend --> Redis & SearXNG & Chroma
-  Backend --> LLM
-  Backend -.-> TPU
+```bash
+git clone https://github.com/Ekonop/brain-container.git
+cd brain-container
+docker compose up --build
 ```
 
----
+That's it. The brain is at `http://localhost:8000` running the **mock
+provider** — a demo provider that echoes with your documents' context, so
+you can verify everything with zero model, key, or GPU:
 
-## 📁 Monorepo Structure
+```bash
+curl localhost:8000/health
+curl -X POST localhost:8000/query -H 'Content-Type: application/json' \
+  -d '{"query": "hello brain"}'
+```
+
+### Get real answers (pick one)
+
+Copy `.env.example` to `.env`, then either:
+
+**A. Cloud API with your own key** (easiest; Groq has a free tier):
+
+```bash
+# .env
+LLM_PROVIDER=openai_compatible
+OPENAI_BASE_URL=https://api.groq.com/openai/v1
+OPENAI_MODEL=llama-3.3-70b-versatile
+OPENAI_API_KEY=<your key>
+API_KEY=<long random value: openssl rand -hex 24>
+```
+
+OpenRouter, DeepSeek, Gemini's OpenAI-compatibility layer, etc. work the
+same way — just change base URL, model, and key.
+
+**B. Your own Ollama** (model runs on your machine, not in the container):
+
+```bash
+ollama pull llama3.2
+# .env
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://host.docker.internal:11434/v1
+OLLAMA_MODEL=llama3.2
+API_KEY=<long random value>
+```
+
+Then `docker compose up -d` again.
+
+> **Set `API_KEY`** before exposing the brain beyond localhost (LAN or
+> tunnel). Empty means auth is disabled — fine for a local demo, not for
+> anything reachable by others. Clients send it as the `X-API-Key` header.
+
+### Connect the app
+
+```bash
+cd apps/mobile
+flutter run            # Android/iOS; applicationId dev.ekonop.braincontainer
+```
+
+On the connect screen enter the brain URL — your computer's **LAN IP**
+(e.g. `http://192.168.1.10:8000`; on a phone, `localhost` is the phone) or
+a tunnel URL (e.g. `cloudflared tunnel --url http://localhost:8000`) — plus
+the `API_KEY` if you set one. The app probes `/health` and validates the
+key before saving, and tells you plainly if it can't reach the brain.
+Or tap **Scan QR Code** and scan the QR your brain serves at
+`GET /pairing/qr.svg` (authenticated; set `BRAIN_PUBLIC_URL` to the
+LAN/tunnel URL your phone should use — see docs/QR_PAIRING.md).
+
+## What's inside
 
 ```
 brain-container/
+├── docker-compose.yml      # the brain, one service (start here)
+├── docker/                 # full stack: + dashboard/SearXNG/llama.cpp (profiles)
 ├── apps/
-│   ├── backend/          # FastAPI + RAG + Plugins + WebSocket
-│   ├── dashboard/        # Next.js 14 web dashboard
-│   └── mobile/           # Flutter client
-├── packages/
-│   ├── shared-types/     # TypeScript types
-│   ├── plugin-sdk/       # Python SDK for plugins
-│   └── ui/               # Shared React components
-├── docker/               # docker-compose.yml + Dockerfiles
-├── .github/workflows/    # CI/CD pipelines
-├── website/              # Docusaurus docs
-└── apps/kaggle-tpu/      # TPU inference server
+│   ├── backend/            # FastAPI brain: chat, RAG, plugins, OpenAI-compat API
+│   ├── mobile/             # Flutter client (Android + iOS)
+│   ├── dashboard/          # Next.js web dashboard (optional)
+│   └── kaggle-tpu/         # legacy Kaggle TPU inference server
+└── .env.example            # every setting, documented
 ```
 
----
+- **Providers** (`LLM_PROVIDER`): `mock` (default demo), `ollama`,
+  `openai_compatible` (any OpenAI-compatible endpoint + your key), plus
+  legacy `llamacpp`, `deepseek`, `tpu`. Provider failures return HTTP 502
+  with the reason — never a fake answer.
+- **RAG**: upload documents (`POST /ingest`), ask questions (`POST /query`)
+  and get cited sources. Default store is a built-in keyword index (no
+  embedding model, no downloads). `RAG_BACKEND=chroma` switches to
+  ChromaDB vector search (build with `apps/backend/requirements-rag.txt`;
+  its default embedder downloads a model on first use).
+- **Plugins**: calculator (safe AST eval) and web search (only if you set
+  `SEARXNG_URL`; the full-stack compose can run SearXNG for you).
+- **OpenAI-compatible API**: `POST /v1/chat/completions`, `GET /v1/models`,
+  RAG-enhanced. WebSocket chat at `/chat/stream` (pass `?api_key=` when
+  auth is on).
 
-## 🚀 Quick Start (5 minutes)
+### Full stack (optional)
 
-### Prerequisites
-- Docker + Docker Compose (Kiri recommended)
-- Node.js 20+ & pnpm 9
-- Python 3.11+
-- Flutter 3.24+ (for mobile)
-
-### 1. Clone & Install
 ```bash
-git clone https://github.com/your-org/brain-container.git
-cd brain-container
-pnpm install
+docker compose -f docker/docker-compose.yml --profile full up --build
+# brain :8000, dashboard :3000, SearXNG :8081
+# --profile local-llm additionally starts llama.cpp (needs a GGUF in
+# docker/models/ and hardware to run it; not required for anything above)
 ```
 
-### 2. Start Backend
+## Environment
+
+See [`.env.example`](.env.example) — it's the source of truth. Highlights:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `API_KEY` | *(empty = auth off)* | Brain API key (`X-API-Key`) |
+| `LLM_PROVIDER` | `mock` | mock / ollama / openai_compatible / llamacpp / deepseek / tpu |
+| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | host.docker.internal:11434/v1 / llama3.2 | Your Ollama |
+| `OPENAI_BASE_URL` / `OPENAI_MODEL` / `OPENAI_API_KEY` | Groq URL / llama-3.3-70b / *(empty)* | Cloud provider, your key |
+| `RAG_BACKEND` | `memory` | memory / chroma |
+| `SEARXNG_URL` | *(empty = search off)* | SearXNG instance for web search |
+
+## Privacy
+
+Chats and documents go to **your** brain container. From there, prompts go
+to whichever provider *you* configured: nowhere (mock), your own Ollama
+(stays on your machine), or your cloud provider under your key (their
+privacy policy applies). The mobile app has no analytics, ads, or accounts;
+it stores only the brain URL + API key in secure storage. For Play Store
+Data Safety: declare that user content is sent to the user's own server /
+chosen provider, not collected by the developer.
+
+## Development
+
 ```bash
-cd apps/backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-export API_KEY=dev-key
+# Backend (mock provider; no model needed)
+cd apps/backend && pip install -r requirements-dev.txt && python -m pytest tests -q
 uvicorn app.main:app --reload --port 8000
-```
-
-### 3. Start Dashboard
-```bash
-pnpm --filter @brain-container/dashboard dev
-# Open http://localhost:3000
-```
-
-### 4. Full Stack (Docker)
-```bash
-cd docker
-export API_KEY=dev-key
-docker compose up -d --build
-# Backend: http://localhost:8000
-# Dashboard: http://localhost:3000
-# SearXNG: http://localhost:8081
-```
-
----
-
-## 🔑 Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `API_KEY` | `change-me` | Backend API key (X-API-Key header) |
-| `LLM_PROVIDER` | `tpu` | Provider: llamacpp, deepseek, openai_compatible, tpu |
-| `LLM_BASE_URL` | `http://llamacpp:8080/v1` | llama.cpp server URL |
-| `LLM_MODEL` | `qwen3-14b` | Model name for llama.cpp |
-| `DEEPSEEK_API_KEY` | `` | DeepSeek API key |
-| `TPU_BASE_URL` | `` | Kaggle TPU server URL |
-| `TPU_MODEL` | `gemma-2-9b-it` | TPU model name |
-| `CHROMA_PERSIST_DIR` | `/data/chroma` | ChromaDB storage path |
-
----
-
-## 📡 API Reference
-
-### Core Endpoints
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/health` | Health check + provider status |
-| GET | `/plugins` | List installed plugins |
-| POST | `/plugins/{name}/run` | Execute a plugin |
-| POST | `/ingest` | Upload & ingest document (multipart) |
-| POST | `/query` | RAG query with tool calling |
-| WS | `/chat/stream` | WebSocket streaming chat |
-| GET | `/providers` | List available LLM providers |
-
-### OpenAI-Compatible
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/v1/chat/completions` | Chat completions (RAG-enhanced) |
-| GET | `/v1/models` | List models |
-
-### WebRTC P2P
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/webrtc/config` | STUN server list |
-| WS | `/webrtc/signal/{id}` | Signaling for P2P |
-| GET | `/webrtc/status` | Active sessions |
-
-### TPU
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/tpu/connect` | Test TPU connection |
-
----
-
-## 🔌 Plugin Development
-
-Plugins are Python classes with a `run` method:
-
-```python
-from plugin_sdk import Plugin, PluginContext
-
-class MyPlugin(Plugin):
-    name = "my_plugin"
-    description = "Does something useful"
-
-    def run(self, payload: dict, ctx: PluginContext) -> dict:
-        return {"result": f"Hello, {payload.get('name', 'world')}!"}
-```
-
-Built-in plugins: `web_search`, `calculator`, `python_executor` (disabled), `file_browser`.
-
----
-
-## 📱 Mobile App
-
-### Setup
-```bash
-cd apps/mobile
-flutter pub get
-flutter run
-```
-
-### Features
-- Chat with streaming markdown
-- Document upload with offline queue (Hive)
-- Voice input (Whistle STT — TODO)
-- QR code pairing
-- Cloudflare Tunnel support
-- WebRTC P2P with tunnel fallback
-
-### Pairing
-1. Open app → "Connect to Brain Container"
-2. Enter backend URL + API key, or scan QR code
-3. QR encodes: `{"backend_url": "https://xxx.trycloudflare.com", "api_key": "xxx"}`
-
----
-
-## 🌐 Remote Access (Cloudflare Tunnel)
-
-```bash
-# 1. Start backend locally
-# 2. Create tunnel
-cloudflared tunnel --url http://localhost:8000
-# 3. Copy the generated URL
-# 4. Enter in Flutter app or dashboard
-```
-
----
-
-## 🤖 Kaggle TPU Inference
-
-1. Create Kaggle notebook, enable TPU accelerator
-2. Upload `apps/kaggle-tpu/` folder
-3. Run notebook cells (model auto-downloads from HuggingFace)
-4. Copy ngrok URL
-5. Set in Brain Container: `LLM_PROVIDER=tpu TPU_BASE_URL=<url> TPU_MODEL=<model>`
-
-Supported models: Gemma-2-9B, Llama-3.1-8B, Mistral-7B
-
----
-
-## 🔒 Security
-
-- All API endpoints require `X-API-Key` header
-- Plugin sandboxing: no network except SearXNG, no filesystem except `/data`
-- Use strong `API_KEY` in production
-- Dashboard behind basic auth (configure in reverse proxy)
-- Secrets: use `sops` + `age` for `.env` encryption
-
----
-
-## 🧪 Testing
-
-```bash
-# Backend
-cd apps/backend && pytest
-
-# Dashboard
-pnpm --filter @brain-container/dashboard typecheck
-pnpm --filter @brain-container/dashboard lint
-pnpm --filter @brain-container/dashboard build
 
 # Mobile
-cd apps/mobile && flutter test
-
-# Docker
-cd docker && docker compose config  # validate compose
+cd apps/mobile && flutter pub get && flutter analyze && flutter test
+flutter build appbundle --release   # Android AAB (see signing note below)
 ```
 
----
+**Android signing:** copy `apps/mobile/android/key.properties.example` to
+`key.properties` (gitignored) with your upload keystore. Without it, release
+builds are debug-signed for local testing and cannot go to Play. CI builds
+the AAB on every push/PR and uses release signing when the
+`ANDROID_KEYSTORE_*` repo secrets are set.
 
-## 📦 Deployment
-
-### Docker (recommended)
-```bash
-cd docker
-export API_KEY=your-secret-key
-docker compose up -d --build
-```
-
-### Vercel (Dashboard)
-```bash
-cd apps/dashboard
-vercel deploy
-```
-
-### GitHub Actions
-Push a tag `v1.0.0` to trigger:
-- Multi-arch Docker image → GHCR
-- Flutter APK → GitHub Release
-- Website deploy → Vercel
-
----
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Run tests: `pnpm test && flutter test`
-4. Submit a PR with clear description
-
-## Code of Conduct
-Be respectful and constructive. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-
-## License
-MIT — see [LICENSE](LICENSE).
-
----
-
-## 📊 Status
+## Honest status
 
 | Component | Status |
 |-----------|--------|
-| Backend API | ✅ Working |
-| RAG (ChromaDB) | ✅ Working |
-| Plugins | ✅ Working |
-| OpenAI API | ✅ Working |
-| WebSocket Stream | ✅ Working |
-| WebRTC P2P | ✅ Signaling ready |
-| Dashboard | ✅ All pages |
-| Flutter App | ✅ Core features |
-| Kaggle TPU | ✅ Ready |
-| CI/CD | ✅ Workflows defined |
+| Brain (Docker, mock/ollama/cloud providers) | ✅ Working, tested |
+| RAG (keyword default, Chroma optional) | ✅ Working, tested |
+| Android app (connect/chat/collections/settings) | ✅ Builds (AAB), tests pass |
+| iOS app | ⚠️ Project generated, not built in CI (needs macOS/signing) |
+| Web dashboard | ⚠️ Present, optional; not part of the MVP path |
+| WebRTC P2P | 🚧 Signaling stub on backend; removed from app until real |
+| QR pairing | ✅ Implemented: brain serves authenticated `/pairing/qr.svg`, app scans + probes before saving (docs/QR_PAIRING.md) |
+| Kaggle TPU provider | 🗄️ Legacy; kept working, not the default path |

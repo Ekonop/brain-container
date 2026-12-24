@@ -7,7 +7,7 @@
 cd apps/backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export API_KEY=dev-key
+export API_KEY=<your-api-key>
 uvicorn app.main:app --reload --port 8000
 ```
 

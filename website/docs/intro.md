@@ -9,7 +9,7 @@ Privacy-first local AI platform. Run RAG, plugins, and chat — all in your own 
 ## Quick Start
 
 ```bash
-git clone https://github.com/your-org/brain-container.git
+git clone https://github.com/Ekonop/brain-container.git
 cd brain-container
 pnpm install
 cd docker && docker compose up -d --build

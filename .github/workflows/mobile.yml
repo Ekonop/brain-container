@@ -2,30 +2,63 @@ name: Mobile
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths: ["apps/mobile/**", ".github/workflows/mobile.yml"]
+  pull_request:
+    paths: ["apps/mobile/**", ".github/workflows/mobile.yml"]
 
 jobs:
   android:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.24.0"
-          channel: "stable"
+          channel: stable
       - name: Pub get
-        working-directory: apps/mobile
         run: flutter pub get
-      - name: Build APK
-        working-directory: apps/mobile
-        run: flutter build apk --release
+      - name: Analyze
+        # --no-fatal-infos: current Flutter deprecates material.dart itself
+        # (info-level on every file); warnings/errors still fail the build.
+        run: flutter analyze --no-fatal-infos
+      - name: Test
+        run: flutter test
+      # Release signing is optional in CI: set these repo secrets to produce
+      # a Play-uploadable AAB. Without them the AAB is debug-signed (local
+      # testing only).
+      #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+      #   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      - name: Configure release signing (if secrets present)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+            cat > android/key.properties <<PROPS
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          storeFile=../upload-keystore.jks
+          PROPS
+            echo "Release signing configured."
+          else
+            echo "No signing secrets; AAB will be debug-signed."
+          fi
+      - name: Build AAB
+        run: flutter build appbundle --release
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
-          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          name: app-release-aab
+          path: apps/mobile/build/app/outputs/bundle/release/app-release.aab
 
-  # iOS builds typically require macos-latest and code signing (Codemagic recommended)
-  # ios:
-  #   runs-on: macos-latest
-  #   ...
+  # iOS builds require macOS + Apple signing; not in CI yet. The ios/
+  # project is generated and bundle id is dev.ekonop.braincontainer.
