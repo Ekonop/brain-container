@@ -76,6 +76,9 @@ On the connect screen enter the brain URL — your computer's **LAN IP**
 a tunnel URL (e.g. `cloudflared tunnel --url http://localhost:8000`) — plus
 the `API_KEY` if you set one. The app probes `/health` and validates the
 key before saving, and tells you plainly if it can't reach the brain.
+Or tap **Scan QR Code** and scan the QR your brain serves at
+`GET /pairing/qr.svg` (authenticated; set `BRAIN_PUBLIC_URL` to the
+LAN/tunnel URL your phone should use — see docs/QR_PAIRING.md).
 
 ## What's inside
 
@@ -166,5 +169,5 @@ the AAB on every push/PR and uses release signing when the
 | iOS app | ⚠️ Project generated, not built in CI (needs macOS/signing) |
 | Web dashboard | ⚠️ Present, optional; not part of the MVP path |
 | WebRTC P2P | 🚧 Signaling stub on backend; removed from app until real |
-| QR pairing | 🚧 Placeholder dialog; manual URL+key entry works |
+| QR pairing | ✅ Implemented: brain serves authenticated `/pairing/qr.svg`, app scans + probes before saving (docs/QR_PAIRING.md) |
 | Kaggle TPU provider | 🗄️ Legacy; kept working, not the default path |

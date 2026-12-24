@@ -6,7 +6,7 @@ const config: Config = {
   url: "https://braincontainer.dev",
   baseUrl: "/",
   favicon: "img/favicon.ico",
-  organizationName: "your-org",
+  organizationName: "Ekonop",
   projectName: "brain-container",
   presets: [
     [
@@ -30,7 +30,7 @@ const config: Config = {
       items: [
         { to: "/docs/intro", label: "Docs", position: "left" },
         { to: "/blog", label: "Blog", position: "left" },
-        { href: "https://github.com/your-org/brain-container", label: "GitHub", position: "right" },
+        { href: "https://github.com/Ekonop/brain-container", label: "GitHub", position: "right" },
       ],
     },
   },
