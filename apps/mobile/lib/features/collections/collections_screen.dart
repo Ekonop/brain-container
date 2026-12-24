@@ -18,9 +18,10 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
   static const boxName = 'offline_upload_queue';
 
   Future<void> _pickAndUpload() async {
-    final result = await FilePicker.platform.pickFiles(withData: false);
-    if (result == null || result.files.isEmpty) return;
-    final path = result.files.single.path;
+    final files = await FilePicker.pickFiles();
+    if (files.isEmpty) return;
+    final file = files.single;
+    final path = file.path;
     if (path == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -31,7 +32,7 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
 
     try {
       final form = FormData.fromMap({
-        'file': await MultipartFile.fromFile(path, filename: result.files.single.name),
+        'file': await MultipartFile.fromFile(path, filename: file.name),
       });
       final res = await ApiClient.instance.dio.post('/ingest', data: form);
       if (!mounted) return;
@@ -41,7 +42,7 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
     } catch (e) {
       // Queue offline
       final box = Hive.box(boxName);
-      await box.add({'path': path, 'name': result.files.single.name, 'ts': DateTime.now().toIso8601String()});
+      await box.add({'path': path, 'name': file.name, 'ts': DateTime.now().toIso8601String()});
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Offline or failed; queued locally: $e')),

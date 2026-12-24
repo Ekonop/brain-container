@@ -15,7 +15,7 @@ plugins {
 
 android {
     namespace = "dev.ekonop.braincontainer"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
