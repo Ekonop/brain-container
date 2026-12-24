@@ -2,7 +2,7 @@ import json
 import re
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, UploadFile, File, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from app.config import settings
@@ -127,8 +127,15 @@ async def ingest(
     collection_id: Optional[str] = "default",
     _=Depends(require_api_key),
 ):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > settings.max_upload_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File is {len(content)} bytes; limit is {settings.max_upload_bytes} bytes.",
+        )
     try:
-        content = await file.read()
         text = content.decode("utf-8", errors="replace")
         chunks = ingest_document(collection_id or "default", text, file.filename or "untitled")
         return IngestResponse(status="ok", message=f"Ingested {file.filename}", chunks=chunks)
@@ -298,3 +305,72 @@ async def list_models(_=Depends(require_api_key)):
         "object": "list",
         "data": [{"id": get_provider().model or settings.llm_model, "object": "model", "owned_by": "brain-container"}],
     }
+
+
+# ---------- Client config + QR pairing ----------
+
+def _provider_info():
+    try:
+        provider = get_provider()
+        return provider.name, provider.model, None
+    except ProviderError as e:
+        return settings.llm_provider, "", str(e)
+
+
+@router.get("/config")
+async def client_config(_=Depends(require_api_key)):
+    """What the mobile Settings screen shows: real, server-sourced state."""
+    name, model, error = _provider_info()
+    return {
+        "service": "brain-container-backend",
+        "version": "0.4.0",
+        "llm_provider": name,
+        "model": model,
+        "provider_error": error,
+        "auth_enabled": bool(settings.api_key),
+        "rag_backend": rag_backend_name(),
+        "web_search_enabled": bool(settings.searxng_url),
+        "max_upload_bytes": settings.max_upload_bytes,
+        "features": {"qr_pairing": True, "document_upload": True, "chat_history": "on-device"},
+    }
+
+
+def _pairing_payload(request: Request, backend_url: Optional[str]) -> dict:
+    """Payload a phone scans to connect. Contains the API key, so the
+    endpoints serving it require the key: fetch the QR from a device you
+    already trust, then scan it with the phone. Treat the QR like the key
+    itself — anyone who scans it can use your brain."""
+    url = (backend_url or settings.brain_public_url or str(request.base_url)).rstrip("/")
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise HTTPException(status_code=400, detail="backend_url must start with http:// or https://")
+    return {
+        "type": "brain-container-pairing",
+        "version": 1,
+        "backend_url": url,
+        "api_key": settings.api_key,
+    }
+
+
+@router.get("/pairing")
+async def pairing(request: Request, backend_url: Optional[str] = None, _=Depends(require_api_key)):
+    return _pairing_payload(request, backend_url)
+
+
+@router.get("/pairing/qr.svg")
+async def pairing_qr(request: Request, backend_url: Optional[str] = None, _=Depends(require_api_key)):
+    """QR code (SVG) encoding the pairing payload, for display on a trusted
+    screen (dashboard/curl) and scanning with the mobile app."""
+    import io
+
+    import qrcode
+    import qrcode.image.svg
+
+    payload = json.dumps(_pairing_payload(request, backend_url), separators=(",", ":"))
+    img = qrcode.make(payload, image_factory=qrcode.image.svg.SvgPathImage)
+    buf = io.BytesIO()
+    img.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "no-store"},
+    )

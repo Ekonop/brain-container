@@ -76,3 +76,44 @@ def test_auth_enforced_when_key_set(monkeypatch):
     assert client.get("/providers", headers={"X-API-Key": "test-secret"}).status_code == 200
     # Health stays public for container healthchecks / connect-screen probe.
     assert client.get("/health").status_code == 200
+
+
+def test_config_reports_real_state():
+    r = client.get("/config")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["llm_provider"] == "mock"
+    assert body["model"]
+    assert body["features"]["qr_pairing"] is True
+    assert body["max_upload_bytes"] > 0
+
+
+def test_pairing_payload_and_qr():
+    r = client.get("/pairing", params={"backend_url": "http://192.168.1.10:8000/"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["type"] == "brain-container-pairing"
+    assert body["backend_url"] == "http://192.168.1.10:8000"
+    assert "api_key" in body
+    r = client.get("/pairing/qr.svg", params={"backend_url": "http://192.168.1.10:8000"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/svg+xml")
+    assert b"<svg" in r.content
+    assert client.get("/pairing", params={"backend_url": "ftp://x"}).status_code == 400
+
+
+def test_pairing_requires_key_when_auth_on(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "api_key", "test-secret")
+    assert client.get("/pairing").status_code == 401
+    assert client.get("/pairing/qr.svg").status_code == 401
+    assert client.get("/config").status_code == 401
+    ok = client.get("/pairing", headers={"X-API-Key": "test-secret"})
+    assert ok.status_code == 200
+    assert ok.json()["api_key"] == "test-secret"
+
+
+def test_ingest_rejects_empty_file():
+    r = client.post("/ingest", files={"file": ("empty.txt", b"", "text/plain")})
+    assert r.status_code == 400

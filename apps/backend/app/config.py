@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     rag_backend: str = "memory"
     chroma_persist_dir: str = "/data/chroma"
     searxng_url: str = ""  # optional; web_search plugin disabled when empty
+    # Public URL phones should use to reach this brain (LAN IP or tunnel).
+    # Used in QR pairing payloads; empty = derive from the request Host.
+    brain_public_url: str = ""
+    # Max document upload size for /ingest (bytes).
+    max_upload_bytes: int = 25 * 1024 * 1024
 
     # LLM provider. Default "mock" needs no model, no key, no GPU: it echoes
     # with any retrieved context so the whole stack is verifiable anywhere.
